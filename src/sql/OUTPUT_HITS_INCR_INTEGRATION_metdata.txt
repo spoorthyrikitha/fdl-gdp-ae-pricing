@@ -1,0 +1,43 @@
+INSERT INTO `anbc-pss-dev.fdm_abc_pss_dev.fdp_job_cntrl_mtdt` (grp_prcs_nm,prcs_nm,prcs_typ,seq_num,ingstn_typ,actv_flg,rec_upd_ts,tenant_nm,extrnl_prjct_ind)
+VALUES
+('gdp-ae','gdp_int_output_text_fl_hist','Integration',1,'bq_to_bq','Y',current_date,'gdp_in_test','Y');
+
+
+INSERT INTO `anbc-pss-dev.fdm_abc_pss_dev.fdp_job_dtl_cntrl_mtdt`
+(grp_prcs_nm,prcs_nm,col_refrn_nm,tbl_typ,mndtry_flg,prjct_nm,dtst_nm,tbl_nm,actv_flg,rec_upd_ts)
+VALUES ('gdp-ae','gdp_int_output_text_fl_hist','gdpintouthistincremntl','WO','Y','anbc-dev','fdl_gdp_ae_ent_enr_dev','GER_OPT_OUTPUT_TEXT_FILES_HIST','Y',current_date);
+
+
+select `anbc-pss-dev.fdm_abc_pss_dev.fdp_job_dtl_cntrl_mtdt` where grp_prsc_nm='gdp-ae'
+
+INSERT INTO `anbc-pss-dev.fdm_abc_pss_dev.fdp_job_dtl_cntrl_mtdt`
+(grp_prcs_nm,prcs_nm,col_refrn_nm,tbl_typ,mndtry_flg,prjct_nm,dtst_nm,tbl_nm,actv_flg,rec_upd_ts)
+VALUES ('gdp-ae','gdp_int_output_text_fl_hist','gdpintophistincremntl','RO','Y','anbc-pss-dev','fdm_cnfv_pss_dev','gms_vw_ger_opt_output_text_files_hist_lp','Y',current_date);
+
+
+pbm-mac-lp-prod-de.landing.GER_OPT_OUTPUT_TEXT_FILES_HIST
+CREATE OR REPLACE TABLE  anbc-dev.fdl_gdp_ae_ent_enr_dev.GER_OPT_OUTPUT_TEXT_FILES_HIST
+(  DEFAULT_COLUMN STRING,
+  FILLER STRING,
+  MACLIST STRING,
+  GPI STRING,
+  GPPC STRING,
+  NDCLABEL STRING,
+  NDCPROD STRING,
+  NDCPKG STRING,
+  STATUS STRING,
+  FROMDT STRING,
+  THRUDT STRING,
+  MACPRC STRING,
+  CREATE_DATETIME TIMESTAMP,
+  CREATED_TEXT_FILE_NAME STRING ) OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+);
+
+CREATE OR REPLACE view `anbc-dev.fdl_gdp_ae_ent_enrv_dev.GER_OPT_OUTPUT_TEXT_FILES_HIST`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]) as
+(select * from
+anbc-dev.fdl_gdp_ae_ent_enr_dev.GER_OPT_OUTPUT_TEXT_FILES_HIST);
+
+

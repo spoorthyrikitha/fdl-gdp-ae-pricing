@@ -1,0 +1,126 @@
+/*********************************************************COMMANDS TO RUN BEFORE COPYING DAGS TO COMPOSER STAGING BUCKET DEV*****************************************************/
+sudo su siddartha_d #<USER_ID>
+bash
+cd
+export USER_ID=siddartha_d #<USER_ID>
+export TENANT=fdm
+export DAG_NAME=$TENANT-pss-siddartha-dasharadhi-dag-gms-spclty-egress-files.py #DAG ID for DEV format: <TENANT>-pss-$USER_NAME-$DAG_ID
+cd /home/$USER_ID/workStation/PyFrameWork/development/src/dags/
+/******************************************COPY DAGS FROM LOCAL TO COMPOSER STAGING IN DEV*****************************/
+export staging_bucket=io-cloud-staging-pss-dev
+gsutil -m cp $DAG_NAME gs://$staging_bucket/dags/$TENANT-pss/
+gsutil cat gs://$TENANT-code-pss-dev/dag-logs/$TENANT-pss/$DAG_NAME.log
+
+/*****REMOVE DAGS FROM STAGING*******/
+#gsutil rm gs://$staging_bucket/dags/$TENANT-pss/$DAG_NAME
+gsutil ls gs://$staging_bucket/dags/$TENANT-pss/
+
+/****************************************COPY DAGS FROM LOCAL TO COMPOSER 2 STAGING IN DEV*****************************/
+export staging_bucket=io-cloud-staging-2-pss-dev
+gsutil -m cp $DAG_NAME gs://$staging_bucket/dags/$TENANT-pss/
+gsutil cat gs://$TENANT-code-pss-dev/dag-logs-2/$TENANT-pss/$DAG_NAME.log
+
+/*****REMOVE DAGS FROM STAGING 2 *******/
+#gsutil rm gs://$staging_bucket/dags/$TENANT-pss/$DAG_NAME
+gsutil ls gs://$staging_bucket/dags/$TENANT-pss/
+
+/**********************************************************COMMANDS TO CREATE DEPLOY FOLDER AND MOVE TO GCS BUCKET*********************************************************************************/
+##MAKE SURE DEPLOY FOLDER CONTENTS ARE NOT MOVED TO MASTER. (ADD TO .gitignore /deploy)
+##MAKE SURE .ipynb are converted to .py files
+
+#export TENANT=fdm
+#export USER_ID=siddartha_d #<USER_ID>
+
+cd /home/$USER_ID/workStation/PyFrameWork/development
+rm -rf ./deploy
+mkdir ./deploy
+cp ./src/*.py ./deploy
+cd ./src/libs && zip -r ../../deploy/libs.zip .
+cd ../../
+cd ./src/dataprocessing && zip -r ../../deploy/dataprocessing.zip .
+cd ../../
+cd ./src/works && zip -r ../../deploy/works.zip .
+cd ../../
+cd ./src/conf && zip -r ../../deploy/conf.zip .
+cd ../../
+
+cd /home/$USER_ID/workStation/PyFrameWork/development
+gsutil rm -rf gs://$TENANT-data-pss-dev/notebooks/jupyter/workspace/home/$USER_ID/workStation/PyFrameWork/development/deploy
+gsutil -m cp -r deploy gs://$TENANT-data-pss-dev/notebooks/jupyter/workspace/home/$USER_ID/workStation/PyFrameWork/development/deploy
+gsutil ls -l gs://$TENANT-data-pss-dev/notebooks/jupyter/workspace/home/$USER_ID/workStation/PyFrameWork/development/deploy
+
+/*********************RUN VIA DATAPROC API TO SEE LOGS IN CONSOLE***********************/
+export CLUSTER_NM=fdm-siddartha-dasharadhi-cluster
+export TENANT=fdm
+export USER_ID=siddartha_d #<USER_ID>
+export CODE_PATH=$TENANT-data-pss-dev/notebooks/jupyter/workspace/home/$USER_ID/workStation/PyFrameWork/development/deploy
+export sysConf=sndbx.fdp_env
+export projConf=gms_spclty.projConf_egress_file_spec_pharm_bnft
+export work=gms_spclty.egress_file_spec_pharm_bnft
+
+gcloud dataproc jobs submit pyspark  \
+--cluster=$CLUSTER_NM gs://$CODE_PATH/frw_001_fdp_driver.py \
+--region=us-east4 \
+--py-files gs://$CODE_PATH/libs.zip,gs://$CODE_PATH/dataprocessing.zip,gs://$CODE_PATH/conf.zip,gs://$CODE_PATH/works.zip \
+-- --work gms_spclty.egress_file_spec_pharm_bnft --sysConf=sndbx.fdp_env --projConf=gms_spclty.projConf_egress_file_spec_pharm_bnft --env=dev --tenant=$TENANT
+
+#Example:
+gcloud dataproc jobs submit pyspark  --cluster=fdm-siddartha-dasharadhi-cluster gs://fdm-data-pss-dev/notebooks/jupyter/workspace/home/siddartha_d/workStation/PyFrameWork/development/deploy/frw_001_fdp_driver.py --region=us-east4 --py-files gs://fdm-data-pss-dev/notebooks/jupyter/workspace/home/siddartha_d/workStation/PyFrameWork/development/deploy/libs.zip,gs://fdm-data-pss-dev/notebooks/jupyter/workspace/home/siddartha_d/workStation/PyFrameWork/development/deploy/dataprocessing.zip,gs://fdm-data-pss-dev/notebooks/jupyter/workspace/home/siddartha_d/workStation/PyFrameWork/development/deploy/conf.zip,gs://fdm-data-pss-dev/notebooks/jupyter/workspace/home/siddartha_d/workStation/PyFrameWork/development/deploy/works.zip -- --work gms_spclty.egress_file_spec_pharm_bnft --sysConf=sndbx.fdp_env --projConf=gms_spclty.projConf_egress_file_spec_pharm_bnft --env=dev --tenant=fdm
+
+/*********************************SPARK SUBMIT FROM DEPLOY****************************/
+cd /home/$USER_ID/workStation/PyFrameWork/development/deploy
+
+export sysConf=sndbx.fdp_env
+export projConf=gms_spclty.projConf_egress_file_spec_pharm_bnft
+export work gms_spclty.egress_file_spec_pharm_bnft
+export TENANT=fdm
+
+echo "spark-submit --master local[*]  \
+--name EGRESS-TEST \
+--py-files libs.zip,dataprocessing.zip,conf.zip,works.zip \
+frw_001_fdp_driver.py --work $work \
+--sysConf=$sysConf \
+--projConf=$projConf \
+--env=dev \
+--tenant=$TENANT"
+
+/******************************TRIGGER RUNS FROM AIRFLOW UI POINTING TO DEV GCS DEPLOY BUCKET FOR LOCAL TESTING**************************/
+#REFER SAMPLE DAG IN FDM FOR PARALLEL TASK RUNS: https://xf243136e46489f77p-tp.appspot.com/graph?dag_id=fdm-pss-siddartha-dasharadhi-gms-spclty-egress-files
+#REFER SAMPLE DATAPROC JOB https://github.aetna.com/abc-cloud/abc-gcp-onboarding/blob/master/examples/dataproc/dataproc-job.py
+
+#DATA_BUCKET = f"{TENANT}-data-pss-{env}" #ONLY FOR LOCAL TESTING, IN DEV/TEST/PROD ALWAYS USE CODE BUCKET WITH JENKINS.
+#CODE_PATH = f"notebooks/jupyter/workspace/home/siddartha_d/workStation/PyFrameWork/development/deploy"
+#TENANT=fdm
+egress_task_list_of_lists = [
+                   ["egress_file_full_client_list_client_facing","egress_file_spec_pharm_bnft", "egress_file_wrap_clients","egress_file_early_pricing","egress_file_carrier_dups"],
+                   ]
+      for egress_task_list in egress_task_list_of_lists:
+        tasks = []
+        for egress_task in egress_task_list:                 
+            job_config = {
+                "placement": {
+                    "cluster_name": cluster_name
+             },
+		    "pyspark_job": {
+		        "main_python_file_uri": f"gs://{DATA_BUCKET}/{CODE_PATH}/frw_001_fdp_driver.py",
+		        # specify gs:// path of your main.py file
+		        "properties": {
+		            "spark.submit.deployMode": "cluster"
+		        },
+		        "args": ["--sysConf=sndbx.fdp_env", f"--work=gms_spclty.{egress_task}",
+		                 f"--projConf=gms_spclty.projConf_{egress_task}", f"--env={env}", f"--tenant={TENANT}"],
+		        "python_file_uris": [
+		            f"gs://{DATA_BUCKET}/{CODE_PATH}/libs.zip",
+		            f"gs://{DATA_BUCKET}/{CODE_PATH}/dataprocessing.zip",
+		            f"gs://{DATA_BUCKET}/{CODE_PATH}/conf.zip",
+		            f"gs://{DATA_BUCKET}/{CODE_PATH}/works.zip"],
+		        "jar_file_uris": ["gs://spark-lib/bigquery/spark-bigquery-latest_2.12.jar"],
+		    	}
+				}
+                
+DataprocSubmitJobOperator(
+                task_id=egress_task,
+                impersonation_chain=connect_sa,  # specify your tenant's deploy SA
+                location=REGION,
+                job=job_config
+            )

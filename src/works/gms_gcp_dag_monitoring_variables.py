@@ -1,0 +1,21 @@
+config={
+    "dag_list":
+    ['fdl-gdp-ide-aetna-dag-caremark-ingest-src-tbl-trigger',
+      'fdl-gdp-ide-aetna-dag-caremark-lp-ingest-lp-ger-opt-tables-daily', 
+      'fdl-gdp-ae-fdl-gdp-ae-pricing-dag-gms-ucl-mac-maintenance', 
+      'fdl-gdp-ide-aetna-dag-elevance-pricing_tbl_ingstn', 
+      'fdl-gdp-ide-aetna-dag-caremark-lp-ingest-ger-opt-base-mac-lists-daily',
+        'fdl-gdp-ae-fdl-gdp-ae-pricing-dag-gms-truecost-mac-maintenance', 
+        'fdl-gdp-ae-fdl-gdp-ae-pricing-dag-gms-mac-mnt-pre-process', 
+        'fdl-gdp-ide-aetna-dag-elevance-post_process-td-g2-ger-opt-daily',
+        'fdl-gdp-ae-fdl-gdp-ae-pricing-dag-prc-cmk-lp-cmps-algo',
+        'fdl-gdp-ae-fdl-gdp-ae-psot-dag-psot-client-load_ws',
+        'fdl-gdp-ae-fdl-gdp-ae-psot-dag-psot-client-load'
+
+        ],
+    "airflow_url":{
+        "dev":"https://9826310ecbcc417dbb1f1943ac15f777-dot-us-east4.composer.googleusercontent.com/",
+        "test":"https://1313a02809454487ada504a3c6925ba3-dot-us-east4.composer.googleusercontent.com/",
+        "prod":"https://8d12cf77e5f14291bb5ac5bf68c9bacc-dot-us-east4.composer.googleusercontent.com/"
+    }
+}

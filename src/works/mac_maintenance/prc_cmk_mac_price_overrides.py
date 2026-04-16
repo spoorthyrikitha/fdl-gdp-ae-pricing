@@ -1,0 +1,185 @@
+
+# +
+### ==================================================
+###
+### Script Name: PRC CMK MAC PRICE OVERRIDES
+###
+### Description: This job processes and applies price overrides for MAC pricing.
+###
+### Version: 1.0
+###
+### Date: 10-OCT-2025
+###
+### Author: Abhishek Teli
+###
+### ==============================================
+
+
+import os
+import sys
+import pyspark
+from pyspark import SparkContext
+from google.cloud import bigquery
+sc = SparkContext.getOrCreate()
+from gms_prc_override_process import Overrides
+import traceback, re
+import pandas as pd
+pd.set_option('display.max_rows', 5000)
+pd.set_option('display.max_columns', 500)
+pd.set_option('display.width', 10000)
+pd.set_option('max_colwidth',5000)
+pd.options.display.float_format = '{:.2f}'.format
+
+
+
+if os.path.exists('dataprocessing.zip'):
+    sc.addPyFile("dataprocessing.zip")
+    sys.path.insert(0, 'dataprocessing.zip')
+
+else:
+    os.chdir("/home/aboorva_sathishkumar/workStation/PyFrameWork/fdl-gdp-ae-pricing/src/works/algo")
+    sys.path.insert(0, '../../dataprocessing')
+    os.environ['PYSPARK_SUBMIT_ARGS']="--master   yarn   --deploy-mode   client   --conf   spark.driver.memory=8g   --conf   spark.executor.extraClassPath=./   --conf   spark.port.maxRetries=100   --conf   spark.shuffle.service.enabled=true   --conf   spark.dynamicAllocation.minExecutors=10   --conf   spark.dynamicAllocation.initialExecutors=10   --conf   spark.dynamicAllocation.maxExecutors=100   --conf   spark.dynamicAllocation.executorIdleTimeout=400s   --conf   spark.dynamicAllocation.enabled=true   --name   PySpark-ETL-Template-Test   --executor-memory   8g   --executor-cores   8   --files   /home/c109510/workStation/Spark_Home/conf/hive-site.xml   --jars /home/user_uat/workStation/PyFrameWork/development/src/jars/snowflake-jdbc-3.13.2.jar,/home/user_uat/workStation/PyFrameWork/development/src/jars/spark-snowflake_2.11-2.8.5-spark_2.3.jar,/home/user_uat/workStation/PyFrameWork/development/src/jars/terajdbc4.jar,/home/user_uat/workStation/PyFrameWork/development/src/jars/spark-bigquery-latest.jar   pyspark-shell "
+
+
+from analyticProcUtil import AnalyticProcessor,FDPAnalyzer    
+from fdpPySparkUtil import fdpPySparkConfig,fdpPySparkOps
+from pandasUtil import pandasOps
+from pysparkUtil import pysparkOps
+from xlsxUtil import xlsxOps
+from teradataUtil import teradataOps
+from helperUtil import helperOps
+from rdbmsUtil import rdbmsOps
+
+
+conf=fdpPySparkConfig()
+ops=fdpPySparkOps()
+ops.startOps(conf)
+pdOps=pandasOps()  
+pyOps=pysparkOps()
+xOps=xlsxOps()
+teraOps=teradataOps()
+hpOps=helperOps()
+dbOps=rdbmsOps()
+
+hiveContext = ops.getHiveContext()
+sc = ops.getSparkContext()
+
+
+if os.path.exists('libs.zip'):
+    sc.addPyFile("libs.zip")
+    sys.path.insert(0, 'libs.zip')
+else:
+    sys.path.insert(0, '../../libs')
+
+
+if os.path.exists('works.zip'):
+    sc.addPyFile("works.zip")
+    sys.path.insert(0, 'works.zip')
+
+
+if os.path.exists('conf.zip'):
+    sys.path.insert(0, 'conf.zip')
+    sc.addPyFile("conf.zip")
+else:
+    sys.path.insert(0, '../../conf/sndbx')
+
+
+def DataFrameToHiveTBWithPartition(myWriteDB,myWriteTB,needToDrop, partition,tempViewDB,tempDumpDB):
+    if (needToDrop == "Yes"):
+        HiveDDL=pyOps.DataFrameToHiveDDL(myWriteDB,partition,tempViewDB,tempDumpDB,myWriteTB )
+        # Do not need to recreate the table
+        print(HiveDDL)
+        ### Drop the table if needed
+        TargetTBDDL = dbOps.hiveContext.sql("drop table if exists " + myWriteTB)
+        ### Drop the table if needed
+        TargetTBDDL = dbOps.hiveContext.sql(HiveDDL)
+    print ("=============================Start to write to the table ==================================")
+    myWriteDB.write.mode("Append").partitionBy(partition).format("HIVE").saveAsTable(myWriteTB)
+
+
+def DataFrameToHiveTB(myWriteDB,myWriteTB,needToDrop,tempViewDB, tempDumpDB):
+    if (needToDrop == "Yes"):
+        HiveDDL=pyOps.DataFrameToHiveDDL(myWriteDB,"NoPartition",tempViewDB,tempDumpDB,myWriteTB )
+        # Do not need to recreate the table
+        print(HiveDDL)
+        ### Drop the table if needed
+        TargetTBDDL = dbOps.hiveContext.sql("drop table if exists " + myWriteTB)
+        ### Drop the table if needed
+        TargetTBDDL = dbOps.hiveContext.sql(HiveDDL)
+    print ("=============================Start to write to the table ==================================")
+    myWriteDB.write.mode("Append").format("HIVE").saveAsTable(myWriteTB)
+
+
+
+import pyspark.sql.functions as F  
+from pyspark.sql.types import *  
+spaceDeleteUDF = F.udf(lambda s: s.replace(" ", ""), StringType())
+
+
+client = bigquery.Client()
+
+class prc_cmk_mac_price_overrides(FDPAnalyzer):
+
+    def processData(self, my_dict):
+
+        self.jobTracker.insert("processData", "initiated", "Customized ProcessData()")
+        print("***************************************************")
+        print("***************************************************")
+        print("***************************************************")
+        print("***************************************************")
+        print("frw_000_job_template_v5 processData ....")
+        print("Target DB info:{} ".format(self.sysConf.targetDB))
+        print("Project Sql info:{} ".format(self.projConf.sql))
+        print("Project Sql info:{} ".format(self.projConf.projString))
+        print("classname info:{} ".format(self.__class__.__name__))
+        print("***************************************************")
+        print("***************************************************")
+        print("***************************************************")
+        print("***************************************************")
+
+        from datetime import datetime
+        now = datetime.now()
+        current_time = now.strftime("%Y-%m-%d %H:%M:%S")
+        print(" **************************** Start time: {} ******************************".format(current_time))
+        return_from_main = 'success'
+
+        
+        print("***********************************************************************", end='\n')
+        print(f"Starting Price Override Process for CAREMARK", end='\n')
+        
+        table_dict = self.my_dict
+        lob = 'Caremark'
+        product = None
+        process_name = f"prc_cmk_price_overrides"
+
+
+        query = f"""
+        SELECT process_gid FROM {table_dict["CMK PRICE OVERRIDE PROCESS ID"]}
+        WHERE process_name = '{process_name}' and lob = '{lob}' and date(process_ts)=current_date() and process_status='active'
+        ORDER BY process_ts DESC LIMIT 1
+        """
+        process_gid_res = client.query(query).result()
+        process_gid = [row['process_gid'] for row in process_gid_res][0]
+
+        try:
+            ovrd = Overrides(lob, product, my_dict, process_gid, process_name, client)
+            ovrd.override_process()
+        except:
+            print(traceback.format_exc())
+            return_from_main = re.sub('[\W_]+', ' ', str(traceback.format_exc()))
+            print(return_from_main)
+
+        print(f"Finished Price Override Process for {lob}", end='\n')
+        print("***********************************************************************", end='\n')
+
+        from datetime import datetime
+        now = datetime.now()
+        current_time = now.strftime("%Y-%m-%d %H:%M:%S")
+        print(" **************************** End time: {} ******************************".format(current_time))
+        return return_from_main
+
+
+def processing(sysConfName='fdl_gdp_ae_env', projConfName='algo.projConf_algo',tenantName='fdl-gdp-ae',env='dev',compute_mtdt_identifier='fdl-gdp-ae-ent'): # added for compute project:
+    myProcessor=prc_cmk_mac_price_overrides(sysConfName=sysConfName, projConfName=projConfName,tenantName=tenantName,env=env,compute_mtdt_identifier=compute_mtdt_identifier) # added for compute project
+    myProcessor.processing()

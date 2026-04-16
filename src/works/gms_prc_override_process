@@ -1,0 +1,600 @@
+import re
+from google.api_core.exceptions import BadRequest
+import logging
+import time
+
+class Overrides():
+
+    def __init__(self, lob, prd, table_dict, process_id, process_name, client):
+
+        self.lob = lob
+        self.prd = prd if prd else '' 
+        self.table_dict = table_dict
+        self.process_gid = process_id
+        self.process_name = process_name
+        self.client = client
+        self.base_query = f"""
+        customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id, price_ovrd_cd, brnd_price_ovrd_amt, gnrc_price_ovrd_amt, 
+            price_ovrd_eff_dt, price_ovrd_exprn_dt, comments, fle_nme, 
+        """ if self.prd == 'ucl' else f"""
+        customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id, price_ovrd_cd,
+            price_ovrd_amount,
+            price_ovrd_eff_dt, price_ovrd_exprn_dt, comments, fle_nme, 
+        """
+
+    def check_customer_id(self):
+        logging.info("**********************************************************************************************")
+        logging.info(f"""Checking for customer_ids in table {self.table_dict['PRICE OVERRIDE VCML REF']}""")
+        query = f"""
+                SELECT count(*) as record_count
+                FROM {self.table_dict['PRICE OVERRIDE STAGING']}
+                WHERE customer_id NOT IN 
+                        (
+                            SELECT DISTINCT customer_id 
+                            FROM {self.table_dict["PRICE OVERRIDE VCML REF"]} 
+                            WHERE Rec_Curr_Ind='Y'
+                        )
+                """
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Check Customer_IDs', current_timestamp(), 'started', current_date())
+            """
+        try:
+            results = self.client.query(query).result()
+            audt_query = self.client.query(audit_log_query).result()
+
+            record_count = [row['record_count'] for row in results][0]
+            if record_count > 0:
+                logging.info(f"""Records exists with customer_id not found in VCML_REF table, Moving those records to table : {self.table_dict["PRICE OVERRIDE FAILED QC"]}.""")
+
+                query = f"""
+                INSERT INTO {self.table_dict["PRICE OVERRIDE FAILED QC"]}
+                SELECT {self.base_query}
+                "customer_id doesnot exist in Ref table" AS FAILED_STATUS, CURRENT_TIMESTAMP() AS INSERT_TS, 
+                '{self.process_gid}' as process_gid
+                FROM {self.table_dict["PRICE OVERRIDE STAGING"]}
+                WHERE customer_id NOT IN 
+                        (
+                            SELECT DISTINCT customer_id 
+                            FROM {self.table_dict["PRICE OVERRIDE VCML REF"]} 
+                            WHERE Rec_Curr_Ind='Y'
+                        )
+                """ 
+
+                results = self.client.query(query).result()
+                if results is not None:
+                    logging.info(f"""Successfully inserted {record_count} NULL or Invalid customer_id records into FAILED table: {self.table_dict["PRICE OVERRIDE FAILED QC"]}""")
+            else:
+                logging.info(f"""All the Customer IDs are found in the table : {self.table_dict["PRICE OVERRIDE VCML REF"]}""")
+            
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check Customer_IDs'
+            """
+
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            logging.error(f"""INSERT QUERY FAILED TO CHECK NULL OR INVALID customer_idS. HAULTING PROCESS DUE TO {str(e)}!!!""")
+            error_msg =  re.sub('[\W_]+', ' ', str(e))
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check Customer_IDs'
+            """
+            try:
+                audt_query = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def check_vcml_ids(self):
+
+        logging.info("****************************************************************************************************")
+        logging.info(f"""Checking for vcml_ids in table : {self.table_dict["PRICE OVERRIDE VCML REF"]}""")
+        query = f"""
+            SELECT count(*) as record_count 
+            FROM {self.table_dict["PRICE OVERRIDE STAGING"]}
+            WHERE vcml_id NOT IN 
+                    (
+                    SELECT DISTINCT vcml_id 
+                    FROM {self.table_dict["PRICE OVERRIDE VCML REF"]} 
+                    WHERE Rec_Curr_Ind='Y'
+                    )
+                """
+        
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Check VCML_IDs', current_timestamp(), 'started', current_date())
+            """
+        
+        try:    
+            results = self.client.query(query).result()
+            audt_query = self.client.query(audit_log_query).result()
+
+            record_count = [row['record_count'] for row in results][0]
+            if record_count > 0:
+                logging.info(f"""Records exists with vcml_id not found in VCML_REF table, Moving those records to table : {self.table_dict["PRICE OVERRIDE FAILED QC"]}""")
+
+                query = f"""
+                INSERT INTO {self.table_dict["PRICE OVERRIDE FAILED QC"]}
+                SELECT {self.base_query}
+                "vcml_id doesnot exist in Ref table" AS FAILED_STATUS, CURRENT_TIMESTAMP() AS INSERT_TS,
+                '{self.process_gid}' as process_gid
+                FROM {self.table_dict["PRICE OVERRIDE STAGING"]}
+                WHERE vcml_id NOT IN 
+                        (
+                            SELECT DISTINCT vcml_id 
+                            FROM {self.table_dict["PRICE OVERRIDE VCML REF"]} 
+                            WHERE Rec_Curr_Ind='Y'
+                        )
+                """
+
+                results = self.client.query(query).result()
+                if results is not None:
+                    logging.info(f"""Successfully inserted {record_count} NULL or Invalid vcml_id records into FAILED table: {self.table_dict["PRICE OVERRIDE FAILED QC"]}""")
+            else:
+                logging.info(f"""All the VCML IDs are found in the table : {self.table_dict["PRICE OVERRIDE VCML REF"]}""")
+
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check VCML_IDs'
+            """
+
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            logging.error(f"""INSERT QUERY FAILED TO CHECK NULL OR INVALID vcml_idS. HAULTING PROCESS DUE TO {str(e)}!!!\n""")
+            error_msg =  re.sub('[\W_]+', ' ', str(e))
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check VCML_IDs'
+            """
+            try:
+                query_job = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def get_duplicates(self): 
+
+        logging.info("********************************************************************************************************************")
+        logging.info(f"""Checking for duplicates in table : {self.table_dict["PRICE OVERRIDE STAGING"]}""")
+        
+        if self.prd == 'ucl':
+            query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE FAILED QC"]}
+            WITH DUPLICATES_SEARCH AS (
+            SELECT {self.base_query}
+            ROW_NUMBER() OVER (PARTITION BY customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id ORDER BY brnd_price_ovrd_amt desc, gnrc_price_ovrd_amt desc) AS DUPLICATE_COUNT
+            FROM {self.table_dict["PRICE OVERRIDE STAGING"]}
+            WHERE date(cnf_REC_INSRT_TS) = current_date()
+            )
+            SELECT {self.base_query}
+                "FAILED BECAUSE DUPLICATE RECORD EXIST ON SAME COLUMN VALUES" as FAILED_STATUS, 
+                CURRENT_TIMESTAMP() as insert_ts,
+                '{self.process_gid}' as process_gid
+            FROM DUPLICATES_SEARCH
+            WHERE DUPLICATE_COUNT > 1 
+            """
+        else:
+            query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE FAILED QC"]}
+            WITH DUPLICATES_SEARCH AS (
+            SELECT customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id, price_ovrd_cd,
+            cast(price_ovrd_amount as numeric) as price_ovrd_amount,
+            price_ovrd_eff_dt, price_ovrd_exprn_dt, comments, fle_nme, 
+            ROW_NUMBER() OVER (PARTITION BY customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id ORDER BY price_ovrd_amount desc) AS DUPLICATE_COUNT
+            FROM {self.table_dict["PRICE OVERRIDE STAGING FDL"]}
+            WHERE date(cnf_REC_INSRT_TS) = current_date()
+            )
+            SELECT {self.base_query}
+            "FAILED BECAUSE DUPLICATE RECORD EXIST ON SAME COLUMN VALUES" as FAILED_STATUS, 
+            CURRENT_TIMESTAMP() as insert_ts,
+            '{self.process_gid}' as process_gid
+            FROM DUPLICATES_SEARCH
+            WHERE DUPLICATE_COUNT > 1
+            """
+        
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Check Duplicate Records', current_timestamp(), 'started', current_date())
+            """
+
+        try:
+            query_job = self.client.query(query).result()
+            audt_query = self.client.query(audit_log_query).result()
+
+            if query_job is not None:
+                logging.info(f"""Found duplicate records in the table, moving the error records to table : {self.table_dict["PRICE OVERRIDE FAILED QC"]}""")
+            else:
+                logging.info("No Duplicate records found! Proceeding with next process")
+            
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check Duplicate Records'
+            """
+            
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            error_msg = re.sub('[\W_]+', ' ', str(e))
+            logging.error(f"""INSERT QUERY OR SELECT QUERY FAILED ON DUPLICATES RECORDS. HAULTING PROCESS DUE TO {str(e)}!!!""")
+            update_audit_query = f"""
+                        UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                        SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                        WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                        and process_step = 'Check Duplicate Records'
+                    """
+            
+            try:
+                query_job = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def load_error_records(self):
+
+        if self.prd == 'ucl':
+            base_query = f"""
+            CASE WHEN vcml_id IS NULL OR LENGTH(vcml_id) > 10 OR vcml_id LIKE 'MAC%' THEN "EITHER vcml_id IS NULL OR NOT VALID," ELSE '' END AS vcml_status,
+            CASE WHEN customer_id IS NULL OR LENGTH(customer_id) > 5 or customer_id != SubStr(vcml_id, 4, length(trim(customer_id))) THEN "EITHER customer_id IS NULL OR NOT VALID," ELSE '' END AS cust_status,
+            CASE WHEN mac_gpi_cd IS NULL OR LENGTH(mac_gpi_cd) != 14 THEN "EITHER GPI IS NULL OR NOT VALID," ELSE '' END AS gpi_status,
+            CASE WHEN mac_gppc_cd IS NULL OR LENGTH(mac_gppc_cd) != 8 THEN "EITHER GPPC IS NULL OR NOT VALID," ELSE '' END AS gppc_status,
+            CASE WHEN drug_id IS NULL OR LENGTH(drug_id) != 11 THEN "EITHER DRUG ID IS NULL OR INVALID," ELSE '' END AS drug_id_status,
+            CASE WHEN SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_eff_dt) > SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_exprn_dt) THEN "Eff Date GT than Exprn Date," ELSE '' END AS invalid_dt_status,
+            CASE WHEN SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_exprn_dt) IS NOT NULL THEN '' ELSE 'INVALID price_ovrd_exprn_dt DATE FORMAT OR NULL DATE,' END AS exprn_dt_status,
+            CASE 
+                WHEN (brnd_price_ovrd_amount IS NULL OR cast(brnd_price_ovrd_amount as numeric) <= 0) AND (gnrc_price_ovrd_amt IS NULL OR cast(gnrc_price_ovrd_amt as numeric) <= 0) THEN "BRAND PRICE IS NULL OR NEGATIVE OR ZERO AND GENERIC PRICE IS NULL OR NEGATIVE OR ZERO"
+                WHEN brnd_price_ovrd_amount IS NULL OR cast(brnd_price_ovrd_amount as numeric) <= 0 THEN "BRAND PRICE IS NULL OR NEGATIVE OR ZERO,"
+                WHEN gnrc_price_ovrd_amount IS NULL OR cast(gnrc_price_ovrd_amount as numeric) <= 0 THEN "GENERIC PRICE IS NULL OR NEGATIVE OR ZERO,"
+                ELSE '' 
+            END AS price_status,
+            CASE WHEN SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_eff_dt) IS NOT NULL THEN '' ELSE 'INVALID price_ovrd_eff_dt DATE FORMAT OR NULL DATE' END AS eff_dt_status
+            """
+
+        else:
+            base_query = f"""
+            CASE WHEN vcml_id IS NULL OR LENGTH(vcml_id) > 10 THEN "EITHER vcml_id IS NULL OR NOT VALID," ELSE '' END AS vcml_status,
+            CASE WHEN customer_id IS NULL OR LENGTH(customer_id) > 5 or customer_id != SubStr(vcml_id, 4, length(trim(customer_id))) THEN "EITHER customer_id IS NULL OR NOT VALID," ELSE '' END AS cust_status,
+            CASE WHEN mac_gpi_cd IS NULL OR LENGTH(mac_gpi_cd) != 14 THEN "EITHER GPI IS NULL OR NOT VALID," ELSE '' END AS gpi_status,
+            CASE WHEN mac_gppc_cd IS NULL OR LENGTH(mac_gppc_cd) != 8 THEN "EITHER GPPC IS NULL OR NOT VALID," ELSE '' END AS gppc_status,
+            CASE WHEN drug_id IS NULL OR LENGTH(drug_id) != 11 THEN "EITHER DRUG ID IS NULL OR INVALID," ELSE '' END AS drug_id_status,
+            CASE WHEN SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_eff_dt) > SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_exprn_dt) THEN "Eff Date GT than Exprn Date," ELSE '' END AS invalid_dt_status,
+            CASE WHEN SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_exprn_dt) IS NOT NULL THEN '' ELSE 'INVALID price_ovrd_exprn_dt DATE FORMAT OR NULL DATE,' END AS exprn_dt_status,
+            CASE WHEN PRICE_OVRD_Amount IS NULL OR cast(PRICE_OVRD_Amount as numeric) <= 0 THEN "PRICE IS NULL OR NEGATIVE OR ZERO," ELSE '' END AS price_status,
+            CASE WHEN SAFE.PARSE_DATE('%m/%d/%Y', price_ovrd_eff_dt) IS NOT NULL THEN '' ELSE 'INVALID price_ovrd_eff_dt DATE FORMAT OR NULL DATE' END AS eff_dt_status
+            """
+
+        logging.info("**********************************************************************************************************************")
+        logging.info(f"""Checking for format errors on columns in table : {self.table_dict["PRICE OVERRIDE STAGING"]}""")
+        query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE FAILED QC"]}
+            SELECT * FROM (
+                    SELECT {self.base_query}
+                    CONCAT(vcml_status,cust_status,gpi_status,gppc_status,drug_id_status,invalid_dt_status,exprn_dt_status,price_status,eff_dt_status) as FAILED_STATUS, 
+                    current_timestamp() as insert_ts,
+                    '{self.process_gid}' as process_gid
+                FROM (
+                SELECT *, {base_query}
+                FROM {self.table_dict["PRICE OVERRIDE STAGING"]} 
+                WHERE vcml_id <> 'ALL'
+                ))
+                WHERE FAILED_STATUS != '';
+            """
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Check Format Error Records', current_timestamp(), 'started', current_date())
+            """
+
+        try:
+            query_job = self.client.query(query).result()
+            audt_query = self.client.query(audit_log_query).result()
+  
+            if query_job is not None:
+                logging.info(f"""Found format error records in the table, moving the error records to table : {self.table_dict["PRICE OVERRIDE FAILED QC"]}""")
+            else:
+                logging.info("No Error records found! Proceeding with next process")
+
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check Format Error Records'
+            """
+
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            logging.error(f"""INSERT QUERY FAILED TO INSERT FORMAT ERROR RECORDS in FAILED QC Table. HAULTING PROCESS DUE TO {str(e)}!!!""")
+            error_msg = re.sub('[\W_]+', ' ', str(e))
+            update_audit_query = f"""
+                        UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                        SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                        WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                        and process_step = 'Check Format Error Records'
+                    """
+            try:
+                query_job = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def load_records_final(self):
+
+        logging.info("**************************************************************************************")
+        logging.info(f"""Loading data into Final Override table: {self.table_dict["PRICE OVERRIDE FINAL"]}""")
+
+        update_query = f"""
+                MERGE {self.table_dict["PRICE OVERRIDE FINAL"]} a
+                USING 
+                (
+                    SELECT customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id, Price_Ovrd_Eff_DT,
+                    ROW_NUMBER() OVER(PARTITION BY customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id ORDER BY Price_Ovrd_Eff_DT desc, Price_Ovrd_Amount desc) as row_num
+                    FROM {self.table_dict["PRICE OVERRIDE STAGING"]} 
+                ) b
+                ON a.customer_id = b.customer_id
+                and a.vcml_id = b.vcml_id
+                and a.mac_gpi_cd = b.mac_gpi_cd
+                and a.mac_gppc_cd = b.mac_gppc_cd
+                and a.drug_id = b.drug_id
+                and a.rec_curr_ind = 'Y'
+                and b.row_num = 1
+                WHEN MATCHED THEN 
+                UPDATE SET
+                rec_curr_ind = 'N',
+                rec_chg_user='VCML_Drug_Combo_Already_Exists',
+                rec_chg_ts = current_timestamp(),
+                price_ovrd_exprn_dt = DATE_SUB(parse_date('%m/%d/%Y', b.price_ovrd_eff_dt), INTERVAL 1 DAY)  
+            """
+
+        if self.prd == 'ucl':
+
+            insert_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE FINAL"]}
+                (
+                    customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id, price_ovrd_cd, 
+                    brnd_price_ovrd_amt, gnrc_price_ovrd_amt, 
+                    price_ovrd_eff_dt, price_ovrd_exprn_dt, comments, 
+                    Rec_Curr_Ind, Rec_Add_User, Rec_Add_TS, Rec_Chg_User, Rec_Chg_TS, Unique_GID, process_gid
+                )
+                with override_staging as (
+                SELECT DISTINCT customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd,
+                CASE WHEN drug_id LIKE '%***%' THEN '***********' ELSE drug_id END AS New_drug_id, price_ovrd_cd,
+                brnd_price_ovrd_amt,
+                gnrc_price_ovrd_amt,
+                parse_date('%m/%d/%Y',price_ovrd_eff_dt) AS price_ovrd_eff_dt,
+                parse_date('%m/%d/%Y',price_ovrd_exprn_dt) AS price_ovrd_exprn_dt,
+                LTrim(RTrim(comments)) AS comments,
+                FROM {self.table_dict["PRICE OVERRIDE STAGING"]} 
+                )
+                SELECT
+                    t.customer_id, t.vcml_id, t.mac_gpi_cd, t.mac_gppc_cd, t.New_drug_id, t.price_ovrd_cd,
+                    t.brnd_price_ovrd_amt, t.gnrc_price_ovrd_amt, t.price_ovrd_eff_dt, t.price_ovrd_exprn_dt,
+                    t.comments, 
+                    'Y' AS Rec_Curr_Ind,
+                    'New_File_Traditional_'||Current_Date() AS Rec_Add_User,
+                    Current_Timestamp() AS Rec_Add_TS,
+                    'New_File_Traditional_'||Current_Date() AS Rec_Chg_User,
+                    Current_Timestamp() AS Rec_Chg_TS,
+                    '{self.process_gid}' as process_gid
+                FROM (
+                SELECT *, 
+                    Row_Number() Over (PARTITION BY BP.customer_id, BP.vcml_id, BP.mac_gpi_cd, BP.mac_gppc_cd, New_drug_id, BP.price_ovrd_cd ORDER BY BP.brnd_price_ovrd_amt DESC, BP.gnrc_price_ovrd_amt DESC) AS RNK
+                    FROM override_staging BP
+                    WHERE New_drug_id IN (SELECT drug_id FROM {self.table_dict["PRICE OVERRIDE BASE MAC LIST"]})
+                ) t
+                WHERE t.RNK = 1;
+            """
+        else:
+            insert_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE FINAL"]}
+                (
+                    customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd, drug_id, price_ovrd_cd, gnrc_price_ovrd_amt, price_ovrd_eff_dt,
+                    price_ovrd_exprn_dt, comments, Rec_Curr_Ind, Rec_Add_User, 
+                    Rec_Add_TS, Rec_Chg_User, Rec_Chg_TS, process_gid, file_name
+                )
+                with override_staging as (
+                SELECT DISTINCT customer_id, vcml_id, mac_gpi_cd, mac_gppc_cd,
+                CASE WHEN drug_id LIKE '%***%' THEN '***********' ELSE drug_id END AS New_drug_id, price_ovrd_cd,
+                price_ovrd_amount AS Price_Ovrd_amt,
+                parse_date('%m/%d/%Y',price_ovrd_eff_dt) AS price_ovrd_eff_dt,
+                parse_date('%m/%d/%Y',price_ovrd_exprn_dt) AS price_ovrd_exprn_dt,
+                LTrim(RTrim(comments)) AS comments,
+                fle_nme as file_name
+                FROM {self.table_dict["PRICE OVERRIDE STAGING"]} 
+                )
+                SELECT
+                    t.customer_id, t.vcml_id, t.mac_gpi_cd, t.mac_gppc_cd, t.New_drug_id, t.price_ovrd_cd,
+                    t.Price_Ovrd_amt, t.price_ovrd_eff_dt, t.price_ovrd_exprn_dt,
+                    t.comments, 
+                    'Y' AS Rec_Curr_Ind,
+                    'New_File_Traditional_'||Current_Date() AS Rec_Add_User,
+                    Current_Timestamp() AS Rec_Add_TS,
+                    'New_File_Traditional_'||Current_Date() AS Rec_Chg_User,
+                    Current_Timestamp() AS Rec_Chg_TS,
+                    '{self.process_gid}' as process_gid,
+                     file_name
+                FROM (
+                SELECT *, 
+                    Row_Number() Over (PARTITION BY BP.customer_id, BP.vcml_id, BP.mac_gpi_cd, BP.mac_gppc_cd, New_drug_id, BP.price_ovrd_cd ORDER BY BP.Price_Ovrd_amt DESC) AS RNK
+                    FROM override_staging BP
+                    WHERE New_drug_id IN (SELECT drug_id FROM {self.table_dict["PRICE OVERRIDE BASE MAC LIST"]})
+                ) t
+                WHERE t.RNK = 1;
+            """
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Insert Final Records', current_timestamp(), 'started', current_date())
+            """
+
+        try:
+            mer_query_job = self.client.query(update_query).result()
+            ins_query_job = self.client.query(insert_query).result()
+            audt_query = self.client.query(audit_log_query).result()
+            
+            if ins_query_job is not None:
+                print("Successfully inserted Records in the Final Table")
+
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Insert Final Records'
+            """
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            error_msg =  re.sub('[\W_]+', ' ', str(e))
+            logging.error(f"""QUERY FAILED TO INSERT OR UPDATE DATA INTO FINAL TABLE. HAULTING PROCESS DUE TO {str(e)}!!!""")
+            update_audit_query = f"""
+                        UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                        SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                        WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                        and process_step = 'Insert Final Records'
+                    """
+            try:
+                query_job = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def update_exprn_date(self): 
+
+        logging.info("*************************************************************************************************************")
+        logging.info("Checking for the records for Price Override Expiration Date")
+
+        query = f"""
+            SELECT count(*) as record_count 
+            FROM {self.table_dict["PRICE OVERRIDE FINAL"]}
+            WHERE EXTRACT(YEAR FROM price_ovrd_exprn_dt) > 2039 and DATE(Rec_Add_TS) = current_date()
+            """
+        
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Check Exprn DT', current_timestamp(), 'started', current_date())
+            """
+
+        try:
+            results = self.client.query(query).result()
+            audt_query = self.client.query(audit_log_query).result()
+
+            record_count = [row['record_count'] for row in results][0]
+            if record_count > 0:    
+                logging.info("Found Records where Expiration Date is greater than year 2039")
+                logging.info("Updating the Expiration date to '12/31/2039")
+                query = f"""
+                    UPDATE {self.table_dict["PRICE OVERRIDE FINAL"]}
+                    SET price_ovrd_exprn_dt = parse_date('%m/%d/%Y','12/31/2039')
+                    WHERE EXTRACT(YEAR FROM price_ovrd_exprn_dt) > 2039 AND DATE(Rec_Add_TS) = current_date()
+                """
+                results = self.client.query(query)
+
+                while results.state != 'DONE':
+                    time.sleep(2)
+                    results.reload()
+                if results.error_result is None:
+                    logging.info(f"""Successfully Updated price_ovrd_exprn_dt records to '12/31/2039'""")
+            else:
+                logging.info("No records with price_ovrd_exprn_dt greater than year 2039 found, continuing the process")
+            
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check Exprn DT'
+            """
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            logging.error(f"""QUERY FAILED TO CHECK AND UPDATE EXPRN DATE. HAULTING PROCESS DUE TO {str(e)}!!!""")
+            error_msg =  re.sub('[\W_]+', ' ', str(e))
+            update_audit_query = f"""
+                        UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                        SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                        WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                        and process_step = 'Check Exprn DT'
+                    """
+            
+            try:
+                query_job = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def check_base_mac_drug_records(self):
+
+        print("*********************************************************************************************")
+        print(f"""Loading data into Final Override table: {self.table_dict["PRICE OVERRIDE FINAL"]}""")
+
+        query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE FAILED QC"]}
+            select *, "FAILED DUE TO BASE MAC DRUG" as FAILED_STATUS, current_timestamp() as insert_ts, '{self.process_gid}' as process_gid FROM (
+            select {self.base_query} 
+            from {self.table_dict["PRICE OVERRIDE STAGING"]} 
+            where customer_id||vcml_id||mac_gpi_cd||mac_gppc_cd not in ( 
+                select customer_id||vcml_id||mac_gpi_cd||mac_gppc_cd
+                from {self.table_dict["PRICE OVERRIDE FINAL"]})
+            )"""
+        
+        audit_log_query = f"""
+            INSERT INTO {self.table_dict["PRICE OVERRIDE AUDIT LOG"]} (process_gid, process_name, process_step, start_time, status, load_dt)
+            VALUES ('{self.process_gid}', '{self.process_name}', 'Check BASE MAC DRUG Records', current_timestamp(), 'started', current_date())
+            """
+
+        try:
+            
+            query_job = self.client.query(query).result()
+            audt_query = self.client.query(audit_log_query).result()
+            
+
+            if query_job is not None:
+                print("Successfully completed the Price Override Process")
+
+            update_audit_query = f"""
+                UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                SET status = 'success', end_time = current_timestamp()
+                WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                and process_step = 'Check BASE MAC DRUG Records'
+            """ 
+            update_audit_query_job = self.client.query(update_audit_query).result()
+
+        except BadRequest as e:
+            error_msg =  re.sub('[\W_]+', ' ', str(e))
+            logging.error(f"""QUERY FAILED TO INSERT DATA INTO ERROR TABLE. HAULTING PROCESS DUE TO {str(e)}!!!""")
+            update_audit_query = f"""
+                        UPDATE {self.table_dict["PRICE OVERRIDE AUDIT LOG"]}
+                        SET status = 'failed', end_time = current_timestamp(), failed_reason = '{error_msg}'
+                        WHERE process_gid = '{self.process_gid}' AND process_name = '{self.process_name}' and load_dt = current_date()
+                        and process_step = 'Check BASE MAC DRUG Records'
+                    """
+            try:
+                query_job = self.client.query(update_audit_query).result()
+                
+            except Exception as e:
+                logging.error(f"Failed to log error")
+            raise
+
+    def override_process(self):
+        self.check_customer_id()
+        self.check_vcml_ids()
+        self.load_error_records()
+        self.load_records_final()
+        self.update_exprn_date()
+        self.check_base_mac_drug_records()
+        self.get_duplicates()

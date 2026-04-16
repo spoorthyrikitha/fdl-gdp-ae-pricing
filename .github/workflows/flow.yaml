@@ -1,0 +1,31 @@
+name: CICD Flow
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: environment
+        default: dev
+      is-dry-run:
+        type: boolean
+        default: false
+      is-concurrent:
+        type: boolean
+        default: false
+      is-debug:
+        type: boolean
+        default: false
+  push:
+    branches: ["*/*", main, master]
+
+jobs:
+  cicd:
+    uses: cvs-health-source-code/gha-ci-flow/.github/workflows/cicd-flow.yaml@main
+    with:
+      environment: ${{ inputs.environment }}
+      default-environment: dev
+      is-dry-run: ${{ inputs.is-dry-run || false }}
+      is-concurrent: ${{ inputs.is-concurrent || false }}
+      runs-on: cvs-linux-self-hosted-nonprod-us-central-1
+      is-debug: ${{ inputs.is-debug || false }}
+    secrets: inherit

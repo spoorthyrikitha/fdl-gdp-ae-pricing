@@ -1,0 +1,18 @@
+test:
+  skip: true
+  scan:
+    enabled: false
+build:
+  scan:
+    enabled: false
+bake:
+  scan:
+    enabled: false
+# deploy:
+#   type: airflow
+# #  skipDags: false
+deploy:
+  type: airflow
+  composer:
+    labels:
+      composer-version: 3

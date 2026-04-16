@@ -1,0 +1,106 @@
+ CREATE OR REPLACE view `pbm-mac-lp-prod-de.fdm_publish.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM pbm-mac-lp-prod-de.landing.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP);
+ 
+ 
+  CREATE OR REPLACE view `anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM pbm-mac-lp-prod-de.fdm_publish.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP)
+ where 'anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP' in (select tbl_nm from anbc-pss-dev.fdm_cnfv_pss_dev.fdm_cnf_access_cntrl_tbl));
+ 
+ insert into `anbc-pss-dev.fdm_cnf_pss_dev.fdm_cnf_access_cntrl_tbl` values ('anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP','fdl_gdp_ae_engr','fdl_gdp_ae data engineer group', '1900-01-01','9999-12-31','Y');
+
+
+ CREATE OR REPLACE table `anbc-pss-dev.fdm_stg_pss_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP);
+ 
+ 
+CREATE OR REPLACE Table `anbc-dev.fdl_gdp_ae_ent_enr_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM anbc-pss-dev.fdm_stg_pss_dev.GER_OPT_CLIENT_PHARM_CLAIMS_STANDARD_BACKUP);
+ 
+ 
+ #################################
+ 
+  CREATE OR REPLACE view `pbm-mac-lp-prod-de.fdm_publish.PrefDetails`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM pbm-mac-lp-prod-ai.pricing_management.PrefDetails);
+ 
+ 
+  CREATE OR REPLACE view `anbc-pss-dev.fdm_cnfv_pss_dev.PrefDetails`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM pbm-mac-lp-prod-de.fdm_publish.PrefDetails)
+ where 'anbc-pss-dev.fdm_cnfv_pss_dev.PrefDetails' in (select tbl_nm from anbc-pss-dev.fdm_cnfv_pss_dev.fdm_cnf_access_cntrl_tbl));
+ 
+ insert into `anbc-pss-dev.fdm_cnf_pss_dev.fdm_cnf_access_cntrl_tbl` values ('anbc-pss-dev.fdm_cnfv_pss_dev.PrefDetails','fdl_gdp_ae_engr','fdl_gdp_ae data engineer group', '1900-01-01','9999-12-31','Y');
+
+
+ CREATE OR REPLACE table `anbc-pss-dev.fdm_stg_pss_dev.PrefDetails`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM anbc-pss-dev.fdm_cnfv_pss_dev.PrefDetails);
+ 
+ 
+CREATE OR REPLACE Table `anbc-dev.fdl_gdp_ae_ent_enr_dev.PrefDetails`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM anbc-pss-dev.fdm_stg_pss_dev.PrefDetails);
+ 
+ 
+ ##############################
+ CREATE OR REPLACE view `pbm-mac-lp-prod-de.fdm_publish.GER_OPT_NTM_GEN`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM pbm-mac-lp-prod-de.landing.GER_OPT_NTM_GEN);
+ 
+ 
+  CREATE OR REPLACE view `anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_NTM_GEN`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM pbm-mac-lp-prod-de.fdm_publish.GER_OPT_NTM_GEN
+  
+ where 'anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_NTM_GEN' in (select tbl_nm from anbc-pss-dev.fdm_cnfv_pss_dev.fdm_cnf_access_cntrl_tbl));
+ 
+ insert into `anbc-pss-dev.fdm_cnf_pss_dev.fdm_cnf_access_cntrl_tbl` values ('anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_NTM_GEN','fdl_gdp_ae_engr','fdl_gdp_ae data engineer group', '1900-01-01','9999-12-31','Y');
+ 
+ CREATE OR REPLACE table `anbc-pss-dev.fdm_stg_pss_dev.GER_OPT_NTM_GEN`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM anbc-pss-dev.fdm_cnfv_pss_dev.GER_OPT_NTM_GEN);
+ 
+ 
+CREATE OR REPLACE Table `anbc-dev.fdl_gdp_ae_ent_enr_dev.GER_OPT_NTM_GEN`
+OPTIONS(
+  labels=[("owner", "kumarim6_aetna_com")]
+)AS
+(
+ SELECT *  FROM anbc-pss-dev.fdm_stg_pss_dev.GER_OPT_NTM_GEN);

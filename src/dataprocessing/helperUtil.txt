@@ -1,0 +1,181 @@
+
+'''
+=============================================
+#
+# Script Name: helperOps
+#
+# Syntax: import {path_to_lib}/helperOps as hpOps
+#         hpOps.{function}
+#
+# Description: This package has the CVS customized PySpark and Hive integrated utility functions
+#
+# Version: 1.1
+#
+# Date: 03-01-2020
+#
+# Author: c109510 - Yuntao Liu
+#
+==============================================
+'''
+
+class helperOps:
+    import os
+    from pyspark import SparkContext
+    from pyspark.streaming import StreamingContext    
+    from pyspark.sql import HiveContext
+    from cvsPySparkUtil import cvsPySparkConfig,cvsPySparkOps
+    
+    conf=None
+    ops=None
+    hiveContext=None
+    sc=None
+    ssc=None
+    log=None
+    keyStr=None
+
+    
+    def __init__(self):
+        import os
+        from pyspark import SparkContext
+        from pyspark.streaming import StreamingContext   
+        from pyspark.sql import HiveContext
+        from cvsPySparkUtil import cvsPySparkConfig,cvsPySparkOps
+        from keyStore import keyString
+        print("Initiate helperOps ...")
+        self.keyStr=keyString()
+        conf=cvsPySparkConfig()
+        self.ops=cvsPySparkOps()
+        self.ops.startOps(conf)
+        self.hiveContext = self.ops.getHiveContext()
+        self.sc = self.ops.getSparkContext()
+        self.log = conf.getLogger()
+        self.log.warn("PySpark helperOps initiated ....")      
+        print("PySpark helperOps initiated ....") 
+
+    def encrypt(self, privateInfo):
+        from Crypto.Cipher import AES
+        import base64
+        import os
+        #32 bytes = 256 bits
+        #16 = 128 bits
+        # the block size for cipher obj, can be 16 24 or 32. 16 matches 128 bit.
+        BLOCK_SIZE = 16
+        # the character used for padding
+        # used to ensure that your value is always a multiple of BLOCK_SIZE
+        PADDING = '{'
+        # function to pad the functions. Lambda
+        # is used for abstraction of functions.
+        # basically, its a function, and you define it, followed by the param
+        # followed by a colon,
+        # ex = lambda x: x+5
+        pad = lambda s: s + (BLOCK_SIZE - len(s) % BLOCK_SIZE) * PADDING
+        # encrypt with AES, encode with base64
+        EncodeAES = lambda c, s: base64.b64encode(c.encrypt(pad(s)))
+        # generate a randomized secret key with urandom
+        #secret = os.urandom(BLOCK_SIZE)
+
+        secret = self.keyStr.getSecret()
+        #print 'encryption key:',secret
+        # creates the cipher obj using the key
+        cipher = AES.new(secret)
+        # encodes you private info!
+        encoded = EncodeAES(cipher, privateInfo)
+        #print 'Encrypted string:', encoded
+        return encoded
+        
+    def decrypt(self, encryptedString):
+        from Crypto.Cipher import AES
+        import base64
+        import os
+        PADDING = '{'
+        DecodeAES = lambda c, e: c.decrypt(base64.b64decode(e)).rstrip(PADDING)
+        #Key is FROM the printout of 'secret' in encryption
+        #below is the encryption.
+        encryption = encryptedString
+
+        key = self.keyStr.getSecret()
+        cipher = AES.new(key)
+        decoded = DecodeAES(cipher, encryption)
+        #print decoded      
+        return decoded
+    
+    def getLoadLogKey(self):
+        from datetime import datetime,timedelta,date
+        import random
+        now = datetime.now()
+        rnd=(random.randint(0, 100))
+        timeLong = int(now.strftime("%Y%m%d%H%M%S"))+rnd
+        print (timeLong,rnd)
+        return timeLong
+    
+    def maskString(self, privateInfo):
+        myLen=len(privateInfo)
+        mymaskString=self.encrypt(privateInfo)
+        if (len(mymaskString) >myLen):
+            #print ("long")
+            mymaskString=mymaskString[:myLen]
+        elif (len(mymaskString) <myLen):
+            #print ("short")
+            difString = int(myLen -len(mymaskString) )*'}'
+            mymaskString = mymaskString+difString
+        return mymaskString
+    
+
+if __name__ == "__main__":
+    hpOps=helperOps()
+    print(hpOps.encrypt("ABc\$561de"))
+    print(hpOps.decrypt("u39Olm5NNLmGfXv7witmJw=="))
+
+if __name__ == "__main__":
+    hpOps=helperOps()
+    print(hpOps.encrypt("ABc\$561de"))
+    print(hpOps.decrypt("u39Olm5NNLmGfXv7witmJw=="))
+
+if __name__ == "__main__":
+    hpOps=helperOps()
+    hpOps.getLoadLogKey()
+
+if __name__ == "__main__":
+    print(hpOps.maskString("        "))
+
+
+### Test Function DataFrameToHiveDDL
+if __name__ == "__main__":
+    hpOps=helperOps()
+    
+    from cvsPySparkUtil import cvsPySparkConfig,cvsPySparkOps
+    conf=cvsPySparkConfig()
+    ops=cvsPySparkOps()
+    ops.startOps(conf)
+    hiveContext = ops.getHiveContext()
+    from pandasUtil import pandasOps
+    pdOps = pandasOps()
+    from pysparkUtil import pysparkOps
+    pyOps = pysparkOps()
+    import pandas as pd
+    pd.set_option('display.max_rows', 50)
+    pd.set_option('display.max_columns', 500)
+    pd.set_option('display.width', 10000)
+    pd.set_option('max_colwidth',5000)
+    
+    encoded = hpOps.encrypt("Healthcare$2")
+    print ("encoded value: {}".format(encoded))
+    
+    decoded = hpOps.decrypt("3SnU9pliMM+p3FAvBi9Hvg==")
+    print ("decoded value: {}".format(decoded))
+ 
+
+    encoded = hpOps.encrypt("******") # YT password 
+    print ("encoded value: {}".format(encoded))
+    
+    decoded = hpOps.decrypt("*******")
+    print ("decoded value: {}".format(decoded))
+    
+    
+    #decoded = hpOps.decrypt("E=")
+    #print ("decoded value: {}".format(decoded))
+
+if __name__ == "__main__":
+    pass
+    additionColString = ', `last_modify_dttm` timestamp '
+    additionCol = 'last_modify_dttm'
